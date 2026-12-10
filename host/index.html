@@ -50,7 +50,7 @@ async function api(body) {
 }
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
-  Object.entries(attrs || {}).forEach(([k, v]) => { if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); });
+  Object.entries(attrs || {}).forEach(([k, v]) => { if (v == null || v === false) return; if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); });
   kids.flat().forEach(c => n.append(c instanceof Node ? c : document.createTextNode(c == null ? "" : String(c))));
   return n;
 }
