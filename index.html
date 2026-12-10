@@ -86,7 +86,7 @@ const $app = document.getElementById("app");
 function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
 async function api(body) {
   if (!API) throw new Error("尚未設定後台網址");
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 70000);
   try {
     const res = await fetch(API, { method: "POST", body: JSON.stringify(body), signal: ctl.signal }); // 不設 Content-Type → 沒有預檢請求，GAS 才收得到
     return JSON.parse(await res.text());
@@ -146,7 +146,12 @@ function renderEntry(msg) {
       if (r.closed) { renderClosed(); return; }
       err.textContent = r.error || "送出失敗"; btn.disabled = false; btn.textContent = "送出，等主持人開始分組";
     } catch (e) {
-      err.textContent = "網路不穩，請再按一次送出（不會重複報名）"; btn.disabled = false; btn.textContent = "送出，等主持人開始分組";
+      // 網路斷掉不代表沒送成功：先用暱稱問問看，有的話就直接當成報名成功
+      try {
+        const r2 = await api({ action: "recover", nick: n });
+        if (r2.ok) { token = r2.token; ls(LS_TOKEN, token); ls(LS_NICK, r2.nick); await refreshMe(); return; }
+      } catch (e2) { }
+      err.textContent = "網路不穩，請再按一次送出"; btn.disabled = false; btn.textContent = "送出，等主持人開始分組";
     }
   });
   show(
