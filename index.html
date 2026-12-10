@@ -141,7 +141,15 @@ function renderEntry(msg) {
     if (!sta) { err.textContent = "靜態活動還沒選喔"; return; }
     btn.disabled = true; btn.textContent = "送出中…"; err.textContent = "";
     try {
-      const r = await api({ action: "register", nick: n, dyn, sta });
+      let r = await api({ action: "register", nick: n, dyn, sta });
+      // 大家同一秒一起送出時後台會排隊，偶爾回「後台出錯／鎖定逾時」：自動換個時間重送（最多 8 次），不用使用者重按
+      for (let k = 1; k <= 8 && !r.ok && /後台出錯|鎖定/.test(r.error || ""); k++) {
+        btn.textContent = "人多排隊中，請稍等…（第 " + k + " 次）";
+        await new Promise(res => setTimeout(res, 1500 + Math.random() * 2500));
+        const chk = await api({ action: "recover", nick: n });      // 上一次其實可能已經成功
+        if (chk.ok) { r = { ok: true, token: chk.token, nick: chk.nick }; break; }
+        r = await api({ action: "register", nick: n, dyn, sta });
+      }
       if (r.ok) { token = r.token; ls(LS_TOKEN, token); ls(LS_NICK, r.nick); await refreshMe(); return; }
       if (r.closed) { renderClosed(); return; }
       err.textContent = r.error || "送出失敗"; btn.disabled = false; btn.textContent = "送出，等主持人開始分組";
