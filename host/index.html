@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>主持人控制台</title>
+<!-- 主持人頁：不要印在 QR 上、不要貼給參加者。密碼在試算表「設定」分頁 B1。 -->
+<style>
+  :root { --bg:#f5f3ef; --card:#fff; --fg:#2a2f36; --muted:#6b7280; --line:#e3ddd2; --blue:#6b8299; --blue-deep:#4f6578; --blue-soft:#e8eef3; --gold:#d4c3a3; --bad:#b4453a; --ok:#4c8a6a;
+    --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16191d; --card:#1f242a; --fg:#eceae6; --muted:#a3a9b1; --line:#343b43; --blue:#8fa6bc; --blue-deep:#b9cbdc; --blue-soft:#27323c; color-scheme:dark; } }
+  * { box-sizing:border-box; } [hidden]{display:none!important}
+  body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.6 var(--font); }
+  main { max-width:760px; margin:0 auto; padding:18px 14px 60px; }
+  h1 { font-size:1.4rem; margin:6px 0 10px; } h2 { font-size:1.05rem; margin:0 0 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin:12px 0; }
+  .muted { color:var(--muted); font-size:.92rem; }
+  input[type=password], input[type=text] { width:100%; font:inherit; font-size:1.1rem; padding:12px; border:2px solid var(--line); border-radius:12px; background:var(--card); color:var(--fg); }
+  button { font:inherit; font-weight:700; padding:13px 16px; border:0; border-radius:14px; background:var(--blue); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; } button.ghost { background:var(--blue-soft); color:var(--blue-deep); } button.warn { background:var(--bad); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; } .row > button { flex:1 1 140px; }
+  .stage { display:flex; gap:6px; margin:4px 0 12px; } .stage span { flex:1; text-align:center; padding:8px 2px; border-radius:10px; background:var(--line); font-size:.82rem; font-weight:700; }
+  .stage span.on { background:var(--blue); color:#fff; } .stage span.done { background:var(--blue-soft); color:var(--blue-deep); }
+  .num { font-size:2.6rem; font-weight:800; color:var(--blue-deep); line-height:1; }
+  .bars div { display:flex; align-items:center; gap:8px; margin:4px 0; font-size:.95rem; } .bars b { width:7.5em; flex:none; font-weight:600; }
+  .bars i { display:block; height:14px; border-radius:7px; background:var(--blue); min-width:2px; } .bars span { color:var(--muted); }
+  .grp { border-top:1px dashed var(--line); padding:8px 0; } .grp b { color:var(--blue-deep); }
+  .msg { font-weight:700; min-height:1.3em; margin-top:8px; } .msg.bad { color:var(--bad); } .msg.ok { color:var(--ok); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; } @media (max-width:560px){ .grid{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+/* 後台網址：與參加者頁同一個（部署後填進來） */
+const DEPLOY_API = "https://script.google.com/macros/s/AKfycbwWPHhmw_CvD4vfmYje9dm4UMp-8qJ6qMTRR7fR-hex15otXQdDvXNgnNdflutL7mzJWQ/exec";
+const _q = new URLSearchParams(location.search).get("api");
+const API = (_q && _q.startsWith("/")) ? _q : DEPLOY_API;
+const STAGES = ["報名中", "① 隨機", "② 動態", "③ 靜態", "結束"];
+const $app = document.getElementById("app");
+let pwd = null; try { pwd = sessionStorage.getItem("host_pwd"); } catch (e) { }
+let timer = null;
+
+async function api(body) {
+  if (!API) throw new Error("尚未設定後台網址");
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
+  try { return JSON.parse(await (await fetch(API, { method: "POST", body: JSON.stringify(Object.assign({ pwd }, body)), signal: ctl.signal })).text()); }
+  finally { clearTimeout(t); }
+}
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  Object.entries(attrs || {}).forEach(([k, v]) => { if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); });
+  kids.flat().forEach(c => n.append(c instanceof Node ? c : document.createTextNode(c == null ? "" : String(c))));
+  return n;
+}
+
+function login(msg) {
+  clearInterval(timer);
+  const inp = el("input", { type: "password", placeholder: "主持人密碼", autocomplete: "off", inputmode: "numeric" });
+  const m = el("div", { class: "msg bad" }, msg || "");
+  const go = async () => { pwd = inp.value.trim(); await refresh(true); };
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  $app.replaceChildren(el("h1", {}, "🎛️ 主持人控制台"), el("div", { class: "card" }, el("p", { class: "muted" }, "密碼在試算表「設定」分頁的 B1。"), inp, m, el("div", { class: "row" }, el("button", { onclick: go }, "進入"))));
+}
+
+let busy = false;
+async function act(action, confirmText) {
+  if (busy) return;
+  if (confirmText && !confirm(confirmText)) return;
+  busy = true; setMsg("處理中…");
+  try {
+    const r = await api({ action });
+    if (!r.ok) { setMsg(r.error || "失敗", true); } else setMsg("完成 ✓", false, true);
+  } catch (e) { setMsg("網路不穩，請再按一次（按之前先看上面階段有沒有已經變了）", true); }
+  busy = false; refresh();
+}
+function setMsg(t, bad, ok) { const m = document.getElementById("msg"); if (m) { m.textContent = t; m.className = "msg" + (bad ? " bad" : ok ? " ok" : ""); } }
+
+async function refresh(first) {
+  let s;
+  try { s = await api({ action: "hostState" }); } catch (e) { if (first) login("連不上後台"); return; }
+  if (!s.ok) { try { sessionStorage.removeItem("host_pwd"); } catch (e) { } pwd = null; login(s.error); return; }
+  try { sessionStorage.setItem("host_pwd", pwd); } catch (e) { }
+  render(s);
+  if (!timer || first) { clearInterval(timer); timer = setInterval(() => { if (!document.hidden && !busy) refresh(); }, 5000); }
+}
+
+function bars(list, total) {
+  const max = Math.max(1, ...list.map(o => o.n));
+  return el("div", { class: "bars" }, list.map(o => el("div", {}, el("b", {}, o.e + " " + o.k), el("i", { style: "width:" + Math.round(o.n / max * 60) + "%" }), el("span", {}, o.n))));
+}
+
+function render(s) {
+  const keepMsg = document.getElementById("msg");
+  const msgText = keepMsg ? keepMsg.textContent : "", msgCls = keepMsg ? keepMsg.className : "msg";
+  const st = s.stage;
+  const buttons = [];
+  if (st === 0) buttons.push(el("button", { onclick: () => act("hostClose", "確定「關閉報名」並開始分組？\n之後就不能再報名，無法復原。\n目前 " + s.count + " 人。"), disabled: s.count < s.minToClose ? "" : null }, "🔒 關閉報名，開始分組（階段 ①）"));
+  if (st >= 1 && st <= 2) buttons.push(el("button", { onclick: () => act("hostNext", "進入「" + STAGES[st + 1] + "」？全場手機會馬上換畫面。") }, "➡️ 進入下一階段：" + STAGES[st + 1]));
+  if (st === 3) buttons.push(el("button", { onclick: () => act("hostNext", "結束活動？全場手機會顯示祝福語。") }, "🌙 結束活動，送出祝福語"));
+  if (st >= 2) buttons.push(el("button", { class: "ghost", onclick: () => act("hostBack", "退回上一個階段？全場手機會跟著退回。") }, "⬅️ 退回上一階段（按錯時用）"));
+  if (st === 1) buttons.push(el("button", { class: "ghost", disabled: "" }, "（階段 ① 沒有上一步）"));
+  if (st === 0 && s.count < s.minToClose) buttons.push(el("p", { class: "muted" }, "至少 " + s.minToClose + " 人才能分組。"));
+
+  const groupCard = (s.groups && s.groups.length)
+    ? el("div", { class: "card" }, el("h2", {}, "目前階段的分組（共 " + s.groups.length + " 組）"),
+      s.groups.map(g => el("div", { class: "grp" }, el("b", {}, "第 " + g.no + " 組（" + g.members.length + " 人）"),
+        g.mix && g.mix.length ? el("span", { class: "muted" }, "　" + g.mix.map(m => m.key + "×" + m.n).join(" ")) : "",
+        el("div", {}, g.members.join("、")))))
+    : "";
+
+  $app.replaceChildren(
+    el("h1", {}, "🎛️ 主持人控制台"),
+    el("div", { class: "stage" }, STAGES.map((n, i) => el("span", { class: i === st ? "on" : i < st ? "done" : "" }, n))),
+    el("div", { class: "card" }, el("div", { class: "num" }, s.count), el("div", { class: "muted" }, "人已報名" + (st === 0 ? "（報名中，數字會自動更新）" : "（已關閉）")),
+      el("div", { class: "row" }, buttons), el("div", { id: "msg", class: msgCls }, msgText)),
+    el("div", { class: "grid" },
+      el("div", { class: "card" }, el("h2", {}, "🏃 動態偏好"), bars(s.dyn)),
+      el("div", { class: "card" }, el("h2", {}, "🛋️ 靜態偏好"), bars(s.sta))),
+    groupCard,
+    s.testMode ? el("div", { class: "card" }, el("h2", {}, "🧪 彩排用"), el("p", { class: "muted" }, "清空所有報名資料、回到「報名中」。正式活動前要把後台 TEST_MODE 改成 false，這顆按鈕就會失效。"),
+      el("button", { class: "warn", onclick: () => act("hostReset", "清空所有報名資料？無法復原。") }, "清空重來")) : ""
+  );
+}
+
+if (pwd) refresh(true); else login();
+</script>
+</body>
+</html>

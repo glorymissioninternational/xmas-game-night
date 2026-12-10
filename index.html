@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#6b8299">
+<title>今晚的分組小遊戲</title>
+<script>
+// 在 LINE 裡打開 → 自動改用手機瀏覽器（見 line-open-external-browser Skill）。已帶參數就不再跳，避免無限迴圈
+(function () {
+  const params = new URLSearchParams(location.search);
+  if (/Line\//i.test(navigator.userAgent) && params.get("openExternalBrowser") !== "1") {
+    const u = new URL(location.href); u.searchParams.set("openExternalBrowser", "1");
+    location.replace(u.toString());
+  }
+})();
+</script>
+<!--
+  參加者頁。流程：掃 QR 打開這頁 → 填暱稱＋兩題偏好 → 等待 → 主持人推進階段，畫面自動更新。
+  斷線回復：手機只記「身分卡」（localStorage 的代碼）。每次打開都問後台「我現在在哪一階段、哪一組」，
+           所以不管中途關掉幾次，回來都在當前階段。手機記不住時用暱稱找回。
+  後台網址填在下面 DEPLOY_API；本機測試用 ?api=/api（只接受「/」開頭，避免被拿去連到別人的伺服器）。
+-->
+<style>
+  :root {
+    --bg:#f5f3ef; --card:#fff; --fg:#2a2f36; --muted:#6b7280; --line:#e3ddd2;
+    --blue:#6b8299; --blue-deep:#4f6578; --blue-soft:#e8eef3; --gold:#d4c3a3; --gold-deep:#a8936b; --bad:#b4453a; --ok:#4c8a6a;
+    --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16191d; --card:#1f242a; --fg:#eceae6; --muted:#a3a9b1; --line:#343b43; --blue:#8fa6bc; --blue-deep:#b9cbdc; --blue-soft:#27323c; --gold:#c9b48d; --gold-deep:#e0cfae; color-scheme:dark; }
+  }
+  * { box-sizing:border-box; } [hidden]{display:none!important}
+  body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.65 var(--font); -webkit-text-size-adjust:100%; }
+  main { max-width:560px; margin:0 auto; padding:20px 16px calc(40px + env(safe-area-inset-bottom)); }
+  h1 { font-size:1.55rem; line-height:1.3; margin:8px 0 6px; }
+  h2 { font-size:1.12rem; margin:0 0 4px; }
+  p { margin:6px 0; }
+  .muted { color:var(--muted); font-size:.92rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px 16px; margin:14px 0; }
+  .gold { border-color:var(--gold); background:linear-gradient(180deg,var(--card),var(--blue-soft)); }
+  label.f { display:block; font-weight:700; margin-bottom:6px; }
+  input[type=text] { width:100%; font:inherit; font-size:1.1rem; padding:13px 14px; border:2px solid var(--line); border-radius:14px; background:var(--card); color:var(--fg); }
+  input[type=text]:focus { outline:none; border-color:var(--blue); }
+  .opts { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px; }
+  .opt { position:relative; border:2px solid var(--line); border-radius:14px; padding:11px 10px 10px; background:var(--card); text-align:left; font:inherit; color:var(--fg); cursor:pointer; min-height:92px; }
+  .opt .e { font-size:1.55rem; line-height:1.1; display:block; }
+  .opt .n { font-weight:700; display:block; margin-top:2px; }
+  .opt .g { font-size:.8rem; color:var(--muted); line-height:1.35; display:block; margin-top:2px; }
+  .opt.on { border-color:var(--blue); background:var(--blue-soft); box-shadow:0 0 0 2px var(--blue) inset; }
+  .opt.on::after { content:"✓"; position:absolute; top:8px; right:11px; color:var(--blue-deep); font-weight:700; }
+  .opt.wide { grid-column:1 / -1; min-height:0; display:flex; align-items:center; gap:10px; }
+  .opt.wide .e { font-size:1.4rem; }
+  button.main { width:100%; font:inherit; font-size:1.12rem; font-weight:700; padding:15px; border:0; border-radius:16px; background:var(--blue); color:#fff; cursor:pointer; margin-top:6px; }
+  button.main:disabled { opacity:.55; }
+  button.link { background:none; border:0; color:var(--blue-deep); font:inherit; text-decoration:underline; padding:10px 4px; cursor:pointer; }
+  .err { color:var(--bad); font-weight:700; margin:10px 0 0; min-height:1.2em; }
+  .bar { position:sticky; top:0; z-index:5; background:#fff7e0; color:#7a5b00; border-bottom:1px solid #ead9a0; padding:8px 14px; font-size:.9rem; text-align:center; }
+  .big { text-align:center; padding:26px 12px; }
+  .big .no { font-size:4.2rem; font-weight:800; line-height:1.1; color:var(--blue-deep); }
+  .big .tag { display:inline-block; background:var(--gold); color:#4a3f27; border-radius:999px; padding:3px 14px; font-weight:700; font-size:.9rem; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:14px; }
+  .chip { background:var(--blue-soft); border:1px solid var(--line); border-radius:999px; padding:7px 14px; font-weight:700; }
+  .chip.me { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .mix { margin-top:12px; font-size:.95rem; color:var(--muted); }
+  .steps { display:flex; gap:6px; justify-content:center; margin:6px 0 2px; }
+  .steps i { width:34px; height:6px; border-radius:3px; background:var(--line); } .steps i.on { background:var(--blue); }
+  .spin { text-align:center; padding:60px 0; color:var(--muted); }
+  .blessing { font-size:1.35rem; line-height:1.7; text-align:center; padding:10px 6px; font-weight:700; }
+  details { margin:10px 0; } summary { cursor:pointer; font-weight:700; padding:6px 0; }
+  .hist { font-size:.95rem; padding:6px 0 2px; border-top:1px dashed var(--line); margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="bar" id="netbar" hidden>⚠️ 連線有點不穩，正在重試…（畫面不會消失，別擔心）</div>
+<main id="app"><div class="spin">載入中…</div></main>
+
+<script>
+/* 後台網址：部署 Google 指令碼後填進來（見專案 README） */
+const DEPLOY_API = "https://script.google.com/macros/s/AKfycbwWPHhmw_CvD4vfmYje9dm4UMp-8qJ6qMTRR7fR-hex15otXQdDvXNgnNdflutL7mzJWQ/exec";
+const _q = new URLSearchParams(location.search).get("api");
+const API = (_q && _q.startsWith("/")) ? _q : DEPLOY_API;
+const LS_TOKEN = "grp_token", LS_NICK = "grp_nick";
+const STAGE_TITLE = ["", "第 1 階段・隨機分組", "第 2 階段・動態活動同好", "第 3 階段・靜態活動同好"];
+const $app = document.getElementById("app");
+
+function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
+async function api(body) {
+  if (!API) throw new Error("尚未設定後台網址");
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const res = await fetch(API, { method: "POST", body: JSON.stringify(body), signal: ctl.signal }); // 不設 Content-Type → 沒有預檢請求，GAS 才收得到
+    return JSON.parse(await res.text());
+  } finally { clearTimeout(t); }
+}
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  Object.entries(attrs || {}).forEach(([k, v]) => { if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); });
+  kids.flat().forEach(c => n.append(c instanceof Node ? c : document.createTextNode(c == null ? "" : String(c))));
+  return n;
+}
+function show(...nodes) { $app.replaceChildren(...nodes); window.scrollTo(0, 0); }
+function netbar(on) { document.getElementById("netbar").hidden = !on; }
+
+let OPTS = null, lastStage = -1, token = ls(LS_TOKEN), polling = null;
+
+/* ---------- 進場 ---------- */
+async function boot() {
+  try {
+    OPTS = await api({ action: "options" });
+    netbar(false);
+  } catch (e) {
+    show(el("div", { class: "card" }, el("h2", {}, "連不上網路"), el("p", { class: "muted" }, "請確認手機有網路，再按重新整理。"), el("button", { class: "main", onclick: () => location.reload() }, "重新整理")));
+    return;
+  }
+  if (token) { await refreshMe(); }
+  else if (OPTS.stage === 0) renderEntry();
+  else renderClosed();
+  startPolling();
+}
+
+/* ---------- 填表 ---------- */
+function renderEntry(msg) {
+  let dyn = null, sta = null;
+  const err = el("p", { class: "err" }, msg || "");
+  const btn = el("button", { class: "main", type: "button" }, "送出，等主持人開始分組");
+  const nick = el("input", { type: "text", maxlength: 10, placeholder: "例：小明、阿宏、Amy", autocomplete: "off", enterkeyhint: "done" });
+  function group(title, list, onPick) {
+    const wrap = el("div", { class: "opts" });
+    list.forEach(o => {
+      const b = el("button", { type: "button", class: "opt" + (o.k === "都可以" ? " wide" : "") },
+        el("span", { class: "e" }, o.e),
+        o.k === "都可以" ? el("span", {}, el("span", { class: "n" }, "都可以"), el("span", { class: "g" }, o.eg))
+          : [el("span", { class: "n" }, o.k), el("span", { class: "g" }, o.eg + " 等類型")]);
+      b.addEventListener("click", () => { wrap.querySelectorAll(".opt").forEach(x => x.classList.remove("on")); b.classList.add("on"); onPick(o.k); err.textContent = ""; });
+      wrap.append(b);
+    });
+    return el("div", { class: "card" }, el("h2", {}, title), el("p", { class: "muted" }, "選一個最想玩的類型就好"), wrap);
+  }
+  btn.addEventListener("click", async () => {
+    const n = nick.value.trim();
+    if (!n) { err.textContent = "請先填一個暱稱，讓同組的人認得你"; nick.focus(); return; }
+    if (!dyn) { err.textContent = "動態活動還沒選喔"; return; }
+    if (!sta) { err.textContent = "靜態活動還沒選喔"; return; }
+    btn.disabled = true; btn.textContent = "送出中…"; err.textContent = "";
+    try {
+      const r = await api({ action: "register", nick: n, dyn, sta });
+      if (r.ok) { token = r.token; ls(LS_TOKEN, token); ls(LS_NICK, r.nick); await refreshMe(); return; }
+      if (r.closed) { renderClosed(); return; }
+      err.textContent = r.error || "送出失敗"; btn.disabled = false; btn.textContent = "送出，等主持人開始分組";
+    } catch (e) {
+      err.textContent = "網路不穩，請再按一次送出（不會重複報名）"; btn.disabled = false; btn.textContent = "送出，等主持人開始分組";
+    }
+  });
+  show(
+    el("h1", {}, "🎉 今晚的分組小遊戲"),
+    el("p", { class: "muted" }, "兩個小問題，我們會幫你找到聊得來的夥伴。填完就可以把手機收起來，等主持人通知。"),
+    el("div", { class: "card" }, el("label", { class: "f" }, "你的暱稱"), nick, el("p", { class: "muted" }, "同組的人會看到它，取個好認的吧（10 字內）")),
+    group("🏃 動態活動，你比較想…", OPTS.dyn, k => dyn = k),
+    group("🛋️ 靜態活動，你比較想…", OPTS.sta, k => sta = k),
+    err, btn,
+    el("p", { style: "text-align:center" }, el("button", { class: "link", type: "button", onclick: () => renderRecover() }, "我之前報過名了，找回我的組別"))
+  );
+}
+
+function renderClosed() {
+  show(
+    el("h1", {}, "報名已經截止了"),
+    el("div", { class: "card" }, el("p", {}, "分組已經開始，現在不能再填表囉。"), el("p", { class: "muted" }, "如果你是剛才才來，請直接告訴主持人，他會幫你安排。")),
+    el("div", { class: "card" }, el("h2", {}, "我已經報過名"), el("p", { class: "muted" }, "手機換了、或不小心清掉紀錄，輸入當初填的暱稱就能找回。"),
+      el("button", { class: "main", onclick: () => renderRecover() }, "找回我的組別"))
+  );
+}
+
+function renderRecover(msg) {
+  const nick = el("input", { type: "text", maxlength: 10, placeholder: "輸入當初填的暱稱", autocomplete: "off" });
+  const err = el("p", { class: "err" }, msg || "");
+  const btn = el("button", { class: "main", type: "button" }, "找回");
+  btn.addEventListener("click", async () => {
+    if (!nick.value.trim()) { err.textContent = "請輸入暱稱"; return; }
+    btn.disabled = true; err.textContent = "";
+    try {
+      const r = await api({ action: "recover", nick: nick.value });
+      if (r.ok) { token = r.token; ls(LS_TOKEN, token); ls(LS_NICK, r.nick); await refreshMe(); return; }
+      err.textContent = r.error || "找不到";
+    } catch (e) { err.textContent = "網路不穩，請再試一次"; }
+    btn.disabled = false;
+  });
+  show(el("h1", {}, "🔍 找回我的組別"),
+    el("div", { class: "card" }, el("label", { class: "f" }, "你的暱稱"), nick, err, btn),
+    el("p", { style: "text-align:center" }, el("button", { class: "link", onclick: () => (OPTS.stage === 0 ? renderEntry() : renderClosed()) }, "← 返回")));
+}
+
+/* ---------- 取我的資料、依階段顯示 ---------- */
+async function refreshMe() {
+  let r;
+  try { r = await api({ action: "me", token }); netbar(false); }
+  catch (e) { netbar(true); return; }
+  if (!r.ok && r.noUser) { token = null; ls(LS_TOKEN, null); lastStage = -1; OPTS.stage = r.stage; r.stage === 0 ? renderEntry("身分卡找不到了，請重新填一次（或用暱稱找回）") : renderRecover("身分卡找不到了，請輸入暱稱找回"); return; }
+  if (!r.ok) { netbar(true); return; }
+  lastStage = r.stage; OPTS.stage = r.stage;
+  if (r.stage === 0) renderWaiting(r);
+  else if (r.stage <= 3) renderGroup(r);
+  else renderEnd(r);
+}
+
+function renderWaiting(r) {
+  show(
+    el("h1", {}, "✅ 報名完成，" + r.nick + "！"),
+    el("div", { class: "card gold" }, el("p", {}, "現在先休息一下，等主持人宣布開始分組。"), el("p", { class: "muted" }, "目前已有 ", el("b", { id: "cnt" }, r.count), " 人報名。畫面會自動更新，不用一直盯著看。")),
+    el("div", { class: "card" }, el("h2", {}, "你填的偏好"), el("p", {}, "🏃 動態：" + r.dyn), el("p", {}, "🛋️ 靜態：" + r.sta)),
+    el("p", { class: "muted" }, "💡 手機鎖屏或網頁關掉都沒關係，等一下重新打開同一個網址（或再掃一次 QR），就會直接回到你現在的階段。")
+  );
+}
+
+function renderGroup(r) {
+  const s = r.stage, g = r.groups[s];
+  const view = [el("div", { class: "steps" }, [1, 2, 3].map(i => el("i", { class: i <= s ? "on" : "" }))),
+    el("p", { class: "muted", style: "text-align:center" }, STAGE_TITLE[s])];
+  if (!g) {
+    view.push(el("div", { class: "card" }, el("p", {}, "你的組別還沒有出來，可能是報名截止後才加入的。請找主持人幫你安排。")));
+  } else {
+    const mix = s >= 2 && g.mix && g.mix.length
+      ? el("div", { class: "mix" }, "這組的同好：" + g.mix.map(m => m.key + " ×" + m.n).join("　")) : null;
+    view.push(el("div", { class: "card gold big" },
+      el("span", { class: "tag" }, "你在"), el("div", { class: "no" }, "第 " + g.no + " 組"),
+      el("div", { class: "chips" }, g.members.map(m => el("span", { class: "chip" + (m.me ? " me" : "") }, m.nick + (m.me ? "（你）" : "")))),
+      mix),
+      el("p", { class: "muted", style: "text-align:center" }, "請找到你的組員，一起坐在一起。主持人宣布後，這頁會自動換成下一階段。"));
+  }
+  // 之前階段的組別（回來時也看得到）
+  const prev = [];
+  for (let i = s - 1; i >= 1; i--) if (r.groups[i]) prev.push(el("div", { class: "hist" }, "第 " + i + " 階段：第 " + r.groups[i].no + " 組（" + r.groups[i].members.filter(m => !m.me).map(m => m.nick).join("、") + "）"));
+  if (prev.length) view.push(el("details", {}, el("summary", {}, "看之前階段的組別"), prev));
+  show(...view);
+}
+
+function renderEnd(r) {
+  show(
+    el("h1", { style: "text-align:center" }, "🌙 今晚到這裡"),
+    el("div", { class: "card gold" }, el("p", { class: "muted", style: "text-align:center" }, "送給 " + r.nick + " 的一句話"), el("div", { class: "blessing" }, r.blessing || "謝謝你今晚的參與，願你平安喜樂！")),
+    el("p", { class: "muted", style: "text-align:center" }, "謝謝你！路上小心，回家平安。")
+  );
+}
+
+/* ---------- 自動更新：每 6 秒問一次「現在第幾階段」，變了才重抓自己的組別 ---------- */
+function startPolling() {
+  if (polling) return;
+  const tick = async () => {
+    if (document.hidden || !token) return;
+    try {
+      const r = await api({ action: "poll" });
+      netbar(false);
+      if (r.stage !== lastStage) await refreshMe();
+      else { const c = document.getElementById("cnt"); if (c) c.textContent = r.count; }   // 等待畫面的人數即時更新
+    } catch (e) { netbar(true); }
+  };
+  polling = setInterval(tick, 6000 + Math.floor(Math.random() * 1500));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { lastStage = -2; tick(); } });  // 切回來立刻校正
+  window.addEventListener("online", tick);
+}
+boot();
+</script>
+</body>
+</html>
