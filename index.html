@@ -46,11 +46,10 @@
   .opt { position:relative; border:2px solid var(--line); border-radius:14px; padding:11px 10px 10px; background:var(--card); text-align:left; font:inherit; color:var(--fg); cursor:pointer; min-height:92px; }
   .opt .e { font-size:1.55rem; line-height:1.1; display:block; }
   .opt .n { font-weight:700; display:block; margin-top:2px; }
-  .opt .g { font-size:.8rem; color:var(--muted); line-height:1.35; display:block; margin-top:2px; }
+  .opt .g { font-size:.86rem; color:var(--muted); line-height:1.35; display:block; margin-top:2px; }
   .opt.on { border-color:var(--blue); background:var(--blue-soft); box-shadow:0 0 0 2px var(--blue) inset; }
   .opt.on::after { content:"✓"; position:absolute; top:8px; right:11px; color:var(--blue-deep); font-weight:700; }
-  .opt.wide { grid-column:1 / -1; min-height:0; display:flex; align-items:center; gap:10px; }
-  .opt.wide .e { font-size:1.4rem; }
+  .opt:last-child:nth-child(odd) { grid-column:1 / -1; min-height:0; }  /* 7 個選項時最後一個佔滿一排，不會落單 */
   button.main { width:100%; font:inherit; font-size:1.12rem; font-weight:700; padding:15px; border:0; border-radius:16px; background:var(--blue); color:#fff; cursor:pointer; margin-top:6px; }
   button.main:disabled { opacity:.55; }
   button.link { background:none; border:0; color:var(--blue-deep); font:inherit; text-decoration:underline; padding:10px 4px; cursor:pointer; }
@@ -128,10 +127,8 @@ function renderEntry(msg) {
   function group(title, list, onPick) {
     const wrap = el("div", { class: "opts" });
     list.forEach(o => {
-      const b = el("button", { type: "button", class: "opt" + (o.k === "都可以" ? " wide" : "") },
-        el("span", { class: "e" }, o.e),
-        o.k === "都可以" ? el("span", {}, el("span", { class: "n" }, "都可以"), el("span", { class: "g" }, o.eg))
-          : [el("span", { class: "n" }, o.k), el("span", { class: "g" }, o.eg + " 等類型")]);
+      const b = el("button", { type: "button", class: "opt" },
+        el("span", { class: "e" }, o.e), el("span", { class: "n" }, o.k), el("span", { class: "g" }, o.eg + " 等類型"));
       b.addEventListener("click", () => { wrap.querySelectorAll(".opt").forEach(x => x.classList.remove("on")); b.classList.add("on"); onPick(o.k); err.textContent = ""; });
       wrap.append(b);
     });

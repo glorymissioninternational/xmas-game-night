@@ -27,6 +27,8 @@
   .bars i { display:block; height:14px; border-radius:7px; background:var(--blue); min-width:2px; } .bars span { color:var(--muted); }
   .grp { border-top:1px dashed var(--line); padding:8px 0; } .grp b { color:var(--blue-deep); }
   .msg { font-weight:700; min-height:1.3em; margin-top:8px; } .msg.bad { color:var(--bad); } .msg.ok { color:var(--ok); }
+  .row > p { flex:1 1 100%; margin:0; }
+  @media (max-width:560px) { .row > button { flex:1 1 100%; } }
   .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; } @media (max-width:560px){ .grid{grid-template-columns:1fr} }
 </style>
 </head>
@@ -65,12 +67,12 @@ function login(msg) {
 }
 
 let busy = false;
-async function act(action, confirmText) {
+async function act(action, confirmText, extra) {
   if (busy) return;
   if (confirmText && !confirm(confirmText)) return;
   busy = true; setMsg("處理中…");
   try {
-    const r = await api({ action });
+    const r = await api(Object.assign({ action }, extra || {}));
     if (!r.ok) { setMsg(r.error || "失敗", true); } else setMsg("完成 ✓", false, true);
   } catch (e) { setMsg("網路不穩，請再按一次（按之前先看上面階段有沒有已經變了）", true); }
   busy = false; refresh();
@@ -114,11 +116,17 @@ function render(s) {
     el("h1", {}, "🎛️ 主持人控制台"),
     el("div", { class: "stage" }, STAGES.map((n, i) => el("span", { class: i === st ? "on" : i < st ? "done" : "" }, n))),
     el("div", { class: "card" }, el("div", { class: "num" }, s.count), el("div", { class: "muted" }, "人已報名" + (st === 0 ? "（報名中，數字會自動更新）" : "（已關閉）")),
+      s.testMode ? el("div", { class: "muted" }, s.mode === "rehearsal" ? "🧪 彩排模式：每組 2～3 人" : "正式模式：每組 5～6 人") : "",
       el("div", { class: "row" }, buttons), el("div", { id: "msg", class: msgCls }, msgText)),
     el("div", { class: "grid" },
       el("div", { class: "card" }, el("h2", {}, "🏃 動態偏好"), bars(s.dyn)),
       el("div", { class: "card" }, el("h2", {}, "🛋️ 靜態偏好"), bars(s.sta))),
     groupCard,
+    s.testMode && st === 0 ? el("div", { class: "card" }, el("h2", {}, "🧪 分組模式（彩排用）"),
+      el("p", { class: "muted" }, "彩排人數少時選「彩排」（每組 2～3 人）；正式活動選「正式」（每組 5～6 人）。關閉報名後就不能改。"),
+      el("div", { class: "row" },
+        el("button", { class: s.mode === "rehearsal" ? "" : "ghost", onclick: () => act("hostMode", null, { mode: "rehearsal" }) }, (s.mode === "rehearsal" ? "✓ " : "") + "彩排（每組 2～3 人）"),
+        el("button", { class: s.mode === "normal" ? "" : "ghost", onclick: () => act("hostMode", null, { mode: "normal" }) }, (s.mode === "normal" ? "✓ " : "") + "正式（每組 5～6 人）"))) : "",
     s.testMode ? el("div", { class: "card" }, el("h2", {}, "🧪 彩排用"), el("p", { class: "muted" }, "清空所有報名資料、回到「報名中」。正式活動前要把後台 TEST_MODE 改成 false，這顆按鈕就會失效。"),
       el("button", { class: "warn", onclick: () => act("hostReset", "清空所有報名資料？無法復原。") }, "清空重來")) : ""
   );
