@@ -53,6 +53,8 @@
   button.main { width:100%; font:inherit; font-size:1.12rem; font-weight:700; padding:15px; border:0; border-radius:16px; background:var(--blue); color:#fff; cursor:pointer; margin-top:6px; }
   button.main:disabled { opacity:.55; }
   button.link { background:none; border:0; color:var(--blue-deep); font:inherit; text-decoration:underline; padding:10px 4px; cursor:pointer; }
+  .cnt { font-size:.8rem; font-weight:700; color:var(--muted); background:var(--blue-soft); border-radius:999px; padding:2px 10px; vertical-align:middle; }
+  .cnt.full { color:#fff; background:var(--ok); }
   .err { color:var(--bad); font-weight:700; margin:10px 0 0; min-height:1.2em; }
   .bar { position:sticky; top:0; z-index:5; background:#fff7e0; color:#7a5b00; border-bottom:1px solid #ead9a0; padding:8px 14px; font-size:.9rem; text-align:center; }
   .big { text-align:center; padding:26px 12px; }
@@ -120,25 +122,36 @@ async function boot() {
 
 /* ---------- 填表 ---------- */
 function renderEntry(msg) {
-  let dyn = null, sta = null;
+  const dyn = [], sta = [];   // 各選 2 個；已選滿 2 個再點第 3 個，會自動取消最早選的那個
   const err = el("p", { class: "err" }, msg || "");
   const btn = el("button", { class: "main", type: "button" }, "送出，等主持人開始分組");
   const nick = el("input", { type: "text", maxlength: 10, placeholder: "例：小明、阿宏、Amy", autocomplete: "off", enterkeyhint: "done" });
-  function group(title, list, onPick) {
+  function group(title, list, picked) {
     const wrap = el("div", { class: "opts" });
+    const cnt = el("span", { class: "cnt" });
+    const refresh = () => { cnt.textContent = "已選 " + picked.length + "／2"; cnt.className = "cnt" + (picked.length === 2 ? " full" : ""); };
+    const btns = {};
     list.forEach(o => {
       const b = el("button", { type: "button", class: "opt" },
         el("span", { class: "e" }, o.e), el("span", { class: "n" }, o.k), el("span", { class: "g" }, o.eg + " 等類型"));
-      b.addEventListener("click", () => { wrap.querySelectorAll(".opt").forEach(x => x.classList.remove("on")); b.classList.add("on"); onPick(o.k); err.textContent = ""; });
+      btns[o.k] = b;
+      b.addEventListener("click", () => {
+        const at = picked.indexOf(o.k);
+        if (at >= 0) picked.splice(at, 1);                               // 再點一次＝取消
+        else { if (picked.length >= 2) btns[picked.shift()].classList.remove("on"); picked.push(o.k); }
+        b.classList.toggle("on", picked.indexOf(o.k) >= 0);
+        refresh(); err.textContent = "";
+      });
       wrap.append(b);
     });
-    return el("div", { class: "card" }, el("h2", {}, title), el("p", { class: "muted" }, "選一個最想玩的類型就好"), wrap);
+    refresh();
+    return el("div", { class: "card" }, el("h2", {}, title, " ", cnt), el("p", { class: "muted" }, "選 2 個最想玩的類型（點第 3 個會換掉最早選的）"), wrap);
   }
   btn.addEventListener("click", async () => {
     const n = nick.value.trim();
     if (!n) { err.textContent = "請先填一個暱稱，讓同組的人認得你"; nick.focus(); return; }
-    if (!dyn) { err.textContent = "動態活動還沒選喔"; return; }
-    if (!sta) { err.textContent = "靜態活動還沒選喔"; return; }
+    if (dyn.length < 2) { err.textContent = "動態活動要選 2 個喔（目前 " + dyn.length + " 個）"; return; }
+    if (sta.length < 2) { err.textContent = "靜態活動要選 2 個喔（目前 " + sta.length + " 個）"; return; }
     btn.disabled = true; btn.textContent = "送出中…"; err.textContent = "";
     try {
       let r = await api({ action: "register", nick: n, dyn, sta });
@@ -164,10 +177,10 @@ function renderEntry(msg) {
   });
   show(
     el("h1", {}, "🎉 今晚的分組小遊戲"),
-    el("p", { class: "muted" }, "兩個小問題，我們會幫你找到聊得來的夥伴。填完就可以把手機收起來，等主持人通知。"),
+    el("p", { class: "muted" }, "兩個小問題（各選 2 個），我們會幫你找到聊得來的夥伴。填完就可以把手機收起來，等主持人通知。"),
     el("div", { class: "card" }, el("label", { class: "f" }, "你的暱稱"), nick, el("p", { class: "muted" }, "同組的人會看到它，取個好認的吧（10 字內）")),
-    group("🏃 動態活動，你比較想…", OPTS.dyn, k => dyn = k),
-    group("🛋️ 靜態活動，你比較想…", OPTS.sta, k => sta = k),
+    group("🏃 動態活動，你比較想…", OPTS.dyn, dyn),
+    group("🛋️ 靜態活動，你比較想…", OPTS.sta, sta),
     err, btn,
     el("p", { style: "text-align:center" }, el("button", { class: "link", type: "button", onclick: () => renderRecover() }, "我之前報過名了，找回我的組別"))
   );
